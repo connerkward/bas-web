@@ -296,8 +296,8 @@ function step(dt){
   [R.a,R.b]=[R.b,R.a];
 }
 function figures(){const i=Math.min(2,Math.floor(scr)),f=scr-i,a=ST[i],b=ST[i+1],out=[];
-  for(let n=0;n<a.length;n++){const p=a[n],q=b[n],t=ease((f-.18-.022*n)/.52),g={};for(const k in p)g[k]=mix(p[k],q[k],t);
-    g.lift*=1-(p.set===q.set?.5:.86)*Math.pow(Math.sin(Math.PI*t),2);out.push(g)}
+  for(let n=0;n<a.length;n++){const p=a[n],q=b[n],t=ease((f-.18-.022*n)/.52),g={},turn=p.set!==q.set;for(const k in p)g[k]=turn?(t<.5?p:q)[k]:mix(p[k],q[k],t);   // profile and frontal have no pose in common: sink into the wall, come back turned
+    g.lift*=1-(turn?1:.5)*Math.pow(Math.sin(Math.PI*t),2);out.push(g)}
   return out}
 function draw(){
   const fg=FG=figures();
