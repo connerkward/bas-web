@@ -1,0 +1,355 @@
+<!doctype html>
+<!-- Conner Ward via Opus 5.6 2026 -->
+<!-- BAS plaster hero, prototype for CEN-312. Built from tools/index.src.html by tools/build.py; see README.md. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>BAS</title>
+<meta name="theme-color" content="#c9c7c3">
+<style>
+@font-face{font-family:"IntraNet";src:url(data:font/woff2;base64,{{INTRANET}}) format("woff2");font-display:block}
+@font-face{font-family:"42dot Sans";src:url(data:font/woff2;base64,{{SANS}}) format("woff2");font-weight:400;font-display:block}
+*{box-sizing:border-box}
+html{background:#c9c7c3;-webkit-text-size-adjust:100%}
+body{margin:0;overscroll-behavior-y:none}
+.track{height:400vh;height:400svh}                 /* three screens of scroll */
+.wall{position:sticky;top:0;height:100vh;height:100svh;overflow:hidden;
+  background:#c9c7c3}
+.still .wall{background:#c9c7c3 url(data:image/jpeg;base64,{{POSTER}}) center/cover no-repeat}   /* no WebGL 2, or it failed */
+.wall canvas{position:absolute;inset:0;width:100%;height:100%;display:block;opacity:0;transition:opacity .5s linear}
+.live .wall canvas{opacity:1}
+.mark{position:absolute;left:clamp(22px,3.2vw,56px);bottom:clamp(26px,4.6vh,48px);margin:0;color:#34312d;
+  display:flex;align-items:baseline;gap:18px;font-weight:400}
+.mark b{font:400 30px/1.3 "IntraNet","42dot Sans",ui-monospace,monospace;letter-spacing:.02em}
+.mark span{font:400 14px/1.4 "42dot Sans","Source Code Pro",ui-monospace,monospace;letter-spacing:.01em}
+@media(max-width:600px){.mark{flex-direction:column;gap:2px}.mark span{font-size:13px}}
+</style>
+<noscript><style>.wall{background:#c9c7c3 url(poster.jpg) center/cover no-repeat}</style></noscript>
+</head>
+<body>
+<div class="track"><section class="wall">
+  <canvas aria-hidden="true"></canvas>
+  <h1 class="mark"><b>BAS</b><span>A single runner, broken across depth.</span></h1>
+</section></div>
+<script>
+const ASSET={H:[{{H}}],S:"{{S}}",B:"{{B}}",F:"{{F}}"};
+</script>
+<script>
+"use strict";
+/* ------------------------------------------------------------------ tuning */
+const T={
+  relief:.044,        // relief depth of a figure one screen tall, in screen heights
+  slab:.07,           // how much of that depth is the flat step at the silhouette
+  round:.62,          // how far limbs round off towards the silhouette
+  light:[-.62,.70],   // key light azimuth (screen x, y up)
+  carve:.55,          // extra depth in muscles and folds
+  elev:.66,           // tan(elevation): lower rakes harder
+  key:.60,            // key against ambient
+  shadow:.52, ao:.55,
+  grain:1.0,          // plaster surface
+  tint:.5,            // red trace where a form is just breaking through (0 = none)
+  decay:4.2,          // seconds for a raised area to fall to 1/e
+  idlePhase:.30,      // stride moments per second with no input
+  scrollPhase:9,      // stride moments per screen of scroll
+  wall:[.752,.744,.730]
+};
+/* A figure: x,y centre, s height (screen heights), p phase (0..16 = one full stride),
+   set 0 profile / 1 frontal, z slab height, d depth factor, lift 0..1, c0/c1 clip window in x, mill tool-path amount */
+const F=(x,y,s,p,o={})=>({x,y,s,p,set:0,z:0,d:1,lift:1,c0:-9,c1:9,mill:0,...o});
+function stages(a){
+  const W=a/2, tall=a<.8, S=[[],[],[],[]];
+  const N=9;
+  if(!tall){
+    const k=Math.min(1,a/1.6);
+    // 1. a stride: five moments of one runner, passing
+    for(let i=0;i<N;i++){const j=i<5?i:4;S[0].push(F((-.60+j*.31)*k,.02,.90*k,j*2.6+1,{lift:i<5?1:0,d:.8+.1*(j%2),z:.25*(j%2)}))}
+    // 2. one body, broken across depth: five vertical slabs, each a later moment, each at another height
+    const e=[-.62,-.30,-.06,.17,.40,.86];
+    for(let i=0;i<N;i++){const j=i<5?i:4;S[1].push(F((.10+j*.012)*k,-.20,1.72*k,4.6+j*.75,{lift:i<5?1:0,z:[.0,.55,.15,.8,.3][j],d:.62,c0:e[j]*k,c1:e[j+1]*k,mill:j===1||j===3?1:0}))}
+    // 3. the runner turned to face you, repeated behind herself
+    const fx=[0,-.33,.33,-.60,.60],fs=[1.02,.84,.84,.66,.66];
+    for(let i=0;i<N;i++){const j=i<5?i:0;S[2].push(F(fx[j]*k,.02-(1-fs[j])*.06,fs[j]*k,2+j*3,{set:1,lift:i<5?1:0,z:j?0:.3,d:j?.8:1}))}
+    // 4. the whole stride unrolled, low and close together
+    for(let i=0;i<N;i++)S[3].push(F((-.66+i*.165)*k,.05,.62*k,i*1.0+1,{d:.62,z:.12*(i%2)}));
+  }else{
+    for(let i=0;i<N;i++){const j=i<3?i:2;S[0].push(F([-.05,.06,-.03][j],[.27,.0,-.24][j],.40,j*3.2+1,{lift:i<3?1:0,d:1.15}))}
+    const e=[-.30,-.13,-.03,.06,.15,.34];
+    for(let i=0;i<N;i++){const j=i<5?i:4;S[1].push(F(.0+j*.006,-.02,.94,4.6+j*.75,{lift:i<5?1:0,z:[.0,.55,.15,.8,.3][j],d:.8,c0:e[j],c1:e[j+1],mill:j===1||j===3?1:0}))}
+    for(let i=0;i<N;i++){const j=i<3?i:0;S[2].push(F([0,-.15,.15][j],[.03,.05,.05][j],[.74,.56,.56][j],2+j*3,{set:1,lift:i<3?1:0,z:j?0:.3,d:j?.8:1}))}
+    for(let i=0;i<N;i++)S[3].push(F(-.11+(i%3)*.11,.30-Math.floor(i/3)*.235,.27,i+1,{d:1}));
+  }
+  return S;
+}
+/* ------------------------------------------------------------------ shaders */
+const VS=`#version 300 es
+in vec2 a;out vec2 v;void main(){v=a*.5+.5;gl_Position=vec4(a,0,1);}`;
+const HEAD=`#version 300 es
+precision highp float;precision highp sampler2D;precision highp sampler2DArray;in vec2 v;out vec4 o;
+`;
+// atlas -> array layer: 16-bit base (cubic b-spline) + companded detail
+const FS_UNPACK=HEAD+`uniform sampler2D uH,uS,uB;uniform vec4 uHr,uSr;uniform vec2 uHp;uniform ivec2 uBc;
+float B(ivec2 i){i=clamp(i,ivec2(0),ivec2(79,113));vec2 t=texelFetch(uB,uBc+i,0).rg*255.;return(t.x*256.+t.y)/65535.;}
+vec4 W(float f){float a=1.-f;return vec4(a*a*a,4.-6.*f*f+3.*f*f*f,4.-6.*a*a+3.*a*a*a,f*f*f)/6.;}
+void main(){vec2 q=vec2(v.x,1.-v.y);float h=0.,w=0.;
+ for(int y=-2;y<=2;y++)for(int x=-2;x<=2;x++){vec2 d=vec2(x,y);float g=exp(-dot(d,d)/1.5);
+  vec2 p=clamp(uHr.xy+q*uHr.zw+d*uHp,uHr.xy+uHp*.5,uHr.xy+uHr.zw-uHp*.5);float c=texture(uH,p).r*255./127.5-1.;if(abs(c)<.0045)c=0.;h+=g*sign(c)*c*c*.6;w+=g;}
+ vec2 b=q*vec2(80,114)-.5,f=fract(b);ivec2 i=ivec2(floor(b));
+ vec4 X=W(f.x),Y=W(f.y);float base=0.;for(int y=0;y<4;y++)for(int x=0;x<4;x++)base+=X[x]*Y[y]*B(i+ivec2(x-1,y-1));
+ o=vec4(base+h/w,texture(uS,uSr.xy+clamp(q,.004,.996)*uSr.zw).r*2.-1.,0,1);}`;
+const FS_FLOW=HEAD+`uniform sampler2D uF;uniform vec4 uR;uniform float uMax;
+void main(){vec2 q=clamp(vec2(v.x,1.-v.y),.01,.99);vec2 p=uR.xy+q*uR.zw;
+ o=vec4(texture(uF,p).rg,texture(uF,p+vec2(0,.5)).rg)*255.;o=(o-128.)/127.*uMax*vec4(1,-1,1,-1);}`;
+// tileable plaster: rg slope, b tone, a broad mottle
+const FS_NOISE=HEAD+`
+float h1(ivec2 p,ivec2 r){p=((p%r)+r)%r;uvec2 q=uvec2(p);uint n=q.x*1597334677u^q.y*3812015801u;n=(n^(n>>15))*2246822519u;n^=n>>13;n*=3266489917u;n^=n>>16;return float(n>>8)/16777215.;}
+float vn(vec2 p,vec2 rf){ivec2 i=ivec2(floor(p)),r=ivec2(rf+.5);vec2 f=fract(p);f=f*f*f*(f*(f*6.-15.)+10.);
+ return mix(mix(h1(i,r),h1(i+ivec2(1,0),r),f.x),mix(h1(i+ivec2(0,1),r),h1(i+1,r),f.x),f.y)-.5;}
+float fb(vec2 u,vec2 f,int n){float s=0.,a=1.;for(int i=0;i<n;i++){s+=a*vn(u*f+float(i)*17.,f);f*=2.;a*=.5;}return s;}
+float H(vec2 u){vec2 w=vec2(fb(u+.3,vec2(4),2),fb(u+.7,vec2(4),2))*.10;
+ float trowel=fb(u+w,vec2(5,15),3);                 // drag of the float, mostly sideways
+ float fine=fb(u,vec2(70),3);
+ float pit=0.;vec2 g=u*34.;ivec2 c=ivec2(floor(g)),R=ivec2(34);        // rare round air bubbles
+ for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){ivec2 k=c+ivec2(x,y);float a=h1(k,R);if(a>.075)continue;
+  vec2 o=vec2(h1(k+ivec2(5,11),R),h1(k+ivec2(13,3),R));float rd=.05+.13*h1(k+ivec2(7,19),R)*h1(k+ivec2(2,23),R);
+  pit-=smoothstep(rd,rd*.35,length(g-vec2(k)-o))*rd;}
+ return trowel*.00105+fine*.00016+pit*.0065;}
+void main(){float e=1./1024.;float h=H(v);
+ o=vec4((H(v+vec2(e,0))-H(v-vec2(e,0)))/(2.*e),(H(v+vec2(0,e))-H(v-vec2(0,e)))/(2.*e),fb(v,vec2(9,14),4),fb(v+.5,vec2(3),3));}`;
+// where the wall has been woken: r raised, g how recently
+const FS_SIM=HEAD+`uniform sampler2D uP;uniform vec2 uPx;uniform float uA,uDt,uDecay;uniform vec4 uB[4];uniform vec4 uC[4];
+float seg(vec2 p,vec2 a,vec2 b){vec2 d=b-a;float t=clamp(dot(p-a,d)/max(dot(d,d),1e-7),0.,1.);return length(p-a-d*t);}
+void main(){vec2 c=texture(uP,v).rg;
+ vec2 n=(texture(uP,v+vec2(uPx.x,0)).rg+texture(uP,v-vec2(uPx.x,0)).rg+texture(uP,v+vec2(0,uPx.y)).rg+texture(uP,v-vec2(0,uPx.y)).rg)*.25;
+ c=mix(c,n,1.-exp(-uDt*9.));c*=exp(-uDt/vec2(uDecay,uDecay*.33));
+ vec2 p=(v-.5)*vec2(uA,1);float add=0.;
+ for(int i=0;i<4;i++){float d=seg(p,uB[i].xy,uB[i].zw)/uC[i].x;add+=uC[i].y*exp(-d*d*2.2);}
+ c.r+=add*uDt*(1.15-c.r);c.g+=add*uDt*(1.-c.g)*(1.-smoothstep(.45,.95,c.r));o=vec4(clamp(c,0.,1.2),0,1);}`;
+const VS_FIG=`#version 300 es
+in vec2 a;uniform float uA;uniform vec4 uT;out vec2 q;out vec2 w;
+void main(){q=a*.5+.5;w=uT.xy+a*.5*uT.zw;gl_Position=vec4(w.x*2./uA,w.y*2.,0,1);}`;
+const FS_FIG=`#version 300 es
+precision highp float;precision highp sampler2D;precision highp sampler2DArray;in vec2 q;in vec2 w;out vec4 o;
+uniform sampler2DArray uM,uFl;uniform sampler2D uSim,uN;uniform float uA,uPh,uSet,uZ,uD,uLift,uMill,uLod,uRelief,uSlab,uCarve,uRound;uniform vec2 uClip;uniform vec4 uText;
+const vec2 C=vec2(640,912);
+vec2 M(vec2 q,float a,float lod){                          // four taps hide the texel grid of the blurred levels
+ if(lod<.8)return textureLod(uM,vec3(q,a),lod).rg;
+ vec2 d=.62*exp2(lod)/vec2(textureSize(uM,0).xy);
+ return .25*(textureLod(uM,vec3(q+d,a),lod).rg+textureLod(uM,vec3(q-d,a),lod).rg+textureLod(uM,vec3(q+vec2(d.x,-d.y),a),lod).rg+textureLod(uM,vec3(q+vec2(-d.x,d.y),a),lod).rg);}
+vec2 pose(float set,float lod){float i=floor(uPh),t=uPh-i;float a=set*16.+mod(i,16.),b=set*16.+mod(i+1.,16.);
+ vec4 f=texture(uFl,vec3(q,a))/C.xyxy;                      // flow between two moments
+ vec2 qa=q-t*f.xy,qb=q-(1.-t)*f.zw;
+ return mix(M(qa,a,lod),M(qb,b,lod),t);}
+void main(){
+ if(w.x<uClip.x-.004||w.x>uClip.y+.004)discard;
+ vec2 s=vec2(w.x/uA+.5,w.y+.5);
+ float n=texture(uN,w*.62).a;
+ float r=texture(uSim,s).r;r=smoothstep(.10,.66,r+n*.26)*uLift;
+ vec2 td=abs(w-uText.xy)-uText.zw;float tx=1.-smoothstep(0.,.10,length(max(td,0.)));r*=1.-.93*tx;
+ if(r<.003){o=vec4(0);return;}
+ float set=uSet,melt=set*(1.-set)*4.;
+ float lod=uLod+(1.-r)*2.8+melt*3.4;
+ vec2 m=set<.002?pose(0.,lod):set>.998?pose(1.,lod):mix(pose(0.,lod),pose(1.,lod),set);
+ vec2 eb=min(q,1.-q)*C;float sd=min(m.y*20.,min(eb.x,eb.y)*.5-1.);
+ float wd=mix(15.,6.5,r*r);float e=clamp((sd+1.)/wd,0.,1.);e=sqrt(max(e*(2.-e),0.))*smoothstep(0.,.35,e);
+ float rn=1.-clamp(sd/19.,0.,1.);e*=mix(1.,sqrt(1.-rn*rn*.96),uRound);                     // limbs turn away instead of ending in a step
+ float h=m.x;
+ if(set<.002||set>.998){float b=pose(set<.5?0.:1.,lod+3.6).x;h=clamp(h+(h-b)*uCarve*r,0.,1.25);}   // cut the anatomy a little deeper
+ if(uMill>0.){float k=17.,y=h*k,fl=floor(y),fr=y-fl;           // step-down contours left by the cutter
+  float te=(fl+smoothstep(.62,1.,fr))/k;h=mix(h,te,uMill*.85*r);}
+ float top=uRelief*(uSlab+uZ*.5+uD);
+ float f=e*uRelief*(uSlab+uZ*.5+uD*h);
+ float cl=smoothstep(-.0011,.0011,w.x-uClip.x)*smoothstep(-.0011,.0011,uClip.y-w.x);f*=cl;
+ float k=top*.16,g=(1.-r)*top*.72,x=f-g;                        // rises through the surface, highest parts first
+ float z=.5*(x+sqrt(x*x+k*k))-.5*(-g+sqrt(g*g+k*k));
+ z*=smoothstep(0.,.35,r);
+ o=vec4(max(z,0.),e*r,0,1);}`;
+const FS_FIN=`#version 300 es
+precision highp float;in vec2 q;in vec2 w;out vec4 o;uniform sampler2D uSim,uN;uniform float uA,uLift;uniform vec4 uText;
+void main(){vec2 s=vec2(w.x/uA+.5,w.y+.5);float n=texture(uN,w*.62).a;float r=smoothstep(.15,.8,texture(uSim,s).r+n*.3)*uLift;
+ vec2 td=abs(w-uText.xy)-uText.zw;r*=smoothstep(0.,.1,length(max(td,0.)));
+ float b=texture(uN,vec2(w.y*1.7,.37)).b;float x=(q.x-.5)*2.+b*.25;    // flash squeezed out at a mold seam
+ o=vec4(r*.0042*(.55+b)*exp(-x*x*22.)*smoothstep(0.,.08,q.y)*smoothstep(0.,.08,1.-q.y),0,0,1);}`;
+const FS_SHADE=HEAD+`uniform sampler2D uHt,uSim,uN;uniform vec2 uHs;uniform float uA,uElev,uKey,uSh,uAo,uGrain,uTint,uSteps;uniform vec2 uL;uniform vec3 uWall;uniform vec4 uText;
+vec4 bw(float f){float a=1.-f;vec4 r;r.x=a*a*a;r.y=4.-6.*f*f+3.*f*f*f;r.z=4.-6.*a*a+3.*a*a*a;r.w=f*f*f;return r/6.;}
+float bic(vec2 u,vec2 z0,float lod){vec2 sz=vec2(textureSize(uHt,int(lod)));u=u*sz-.5;vec2 i=floor(u),f=u-i;vec4 x=bw(f.x),y=bw(f.y);
+ vec2 s0=vec2(x.x+x.y,y.x+y.y),s1=1.-s0;vec2 p0=(i-.5+vec2(x.y,y.y)/s0)/sz,p1=(i+1.5+vec2(x.w,y.w)/s1)/sz;
+ return (textureLod(uHt,p0,lod).r*s0.x+textureLod(uHt,vec2(p1.x,p0.y),lod).r*s1.x)*s0.y+(textureLod(uHt,vec2(p0.x,p1.y),lod).r*s0.x+textureLod(uHt,p1,lod).r*s1.x)*s1.y;}
+float ign(vec2 p){return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715))));}
+void main(){
+ vec2 p=(v-.5)*vec2(uA,1);vec2 e=vec2(1.1/uHs.y,0);vec2 ar=vec2(1./uA,1);
+ float h=bic(v,uHs,0.);
+ vec2 g=vec2(bic(v+e.xy*ar,uHs,0.)-bic(v-e.xy*ar,uHs,0.),bic(v+e.yx,uHs,0.)-bic(v-e.yx,uHs,0.))/(2.*e.x);
+ vec4 n1=texture(uN,p*.62),n2=texture(uN,p.yx*2.3+.37);
+ vec2 td=abs(p-uText.xy)-uText.zw;float tx=smoothstep(.0,.05,length(max(td,0.)));   // clean plaster behind the words
+ g+=(n1.rg*.62+n2.gr*.55)*uGrain*mix(.12,1.,tx);
+ vec3 N=normalize(vec3(-g,1));vec3 L=normalize(vec3(uL,uElev));
+ float nl=dot(N,L)/L.z;                                     // the flat wall reads 1
+ float d=nl<0.?0.:nl;d=d<1.?d:1.+(1.-exp(-(d-1.)*1.5))*.34;  // lit side rolls off: chalk, no gloss
+ d=mix(d,(nl<1.?.42+.58*max(nl,0.):d),.45);                // broad source wraps past the terminator
+ // soft self-shadow
+ float j=ign(gl_FragCoord.xy),occ=0.;vec2 dir=normalize(uL);float te=uElev/length(uL);
+ for(float i=0.;i<uSteps;i++){float t=(i+.35+j*.65)/uSteps;t=t*t*.15+.0012;
+  float hs=textureLod(uHt,v+dir*t*ar,log2(1.+t*26.)).r;occ=max(occ,(hs-h-t*te*.80)/(t*.60+.0045));}
+ float sh=1.-uSh*smoothstep(0.,1.,occ);
+ // occlusion from the blurred height at three radii
+ float a1=bic(v,uHs/8.,3.)-h,a2=bic(v,uHs/32.,5.)-h,a3=bic(v,uHs/64.,6.)-h;
+ float ao=max(a1,0.)*58.+max(a2,0.)*26.+max(a3,0.)*12.;ao=exp(-ao*uAo);
+ float ridge=1.+.05*clamp(-a1*90.,0.,1.);
+ float fall=1.01-.055*dot(p,vec2(.55,-.62))/1.1+n1.a*.035;   // light dies across the wall
+ vec3 amb=vec3(.97,.985,1.)*(.80+.20*N.y*.6+.20)*mix(vec3(ao),vec3(1),(1.-ao)*vec3(.17,.13,.10)+0.);
+ vec3 key=vec3(1.012,1.,.98)*d*sh;
+ vec3 c=uWall*(amb*(1.-uKey)+key*uKey*mix(1.,ao,.35))*fall*ridge*(1.+n1.b*.020*uGrain);
+ vec2 sm=texture(uSim,v).rg;
+ float tr=sm.g*smoothstep(.0,.35,1.-ao+max(1.-d,0.)*.6)*uTint;  // the red studio light, only in the turning edges
+ c*=mix(vec3(1),vec3(1.0,.80,.73),clamp(tr,0.,.6));
+ c+=(ign(gl_FragCoord.xy+17.)-.5)/255.;
+ o=vec4(c,1);}`;
+/* ------------------------------------------------------------------ boot */
+(function(){
+const root=document.documentElement,wall=document.querySelector('.wall'),cv=wall.querySelector('canvas'),mark=document.querySelector('.mark');
+const Q=new URLSearchParams(location.search),t0=performance.now();
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const gl=Q.has('nogl')?null:cv.getContext('webgl2',{alpha:false,antialias:false,depth:false,stencil:false,powerPreference:'high-performance',preserveDrawingBuffer:Q.has('manual')});
+if(!gl||!gl.getExtension('EXT_color_buffer_float')&&!gl.getExtension('EXT_color_buffer_half_float')){root.classList.add('still');return}
+gl.getExtension('OES_texture_float_linear');
+const small=Math.min(screen.width,screen.height)<600;
+const die=m=>{throw new Error(m)};
+const sh=(ty,s)=>{const x=gl.createShader(ty);gl.shaderSource(x,s);gl.compileShader(x);return x};
+function prog(vs,fs){const p=gl.createProgram(),A=sh(gl.VERTEX_SHADER,vs),B=sh(gl.FRAGMENT_SHADER,fs);gl.attachShader(p,A);gl.attachShader(p,B);gl.bindAttribLocation(p,0,'a');gl.linkProgram(p);
+  if(!gl.getProgramParameter(p,gl.LINK_STATUS))die(gl.getShaderInfoLog(A)+gl.getShaderInfoLog(B)+gl.getProgramInfoLog(p));
+  const u={},n=gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);for(let i=0;i<n;i++){const k=gl.getActiveUniform(p,i).name;u[k.replace('[0]','')]=gl.getUniformLocation(p,k)}return{p,u}}
+const buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+const quad=()=>gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+const par=(t,min,mag,wr)=>{gl.texParameteri(t,gl.TEXTURE_MIN_FILTER,min);gl.texParameteri(t,gl.TEXTURE_MAG_FILTER,mag);gl.texParameteri(t,gl.TEXTURE_WRAP_S,wr);gl.texParameteri(t,gl.TEXTURE_WRAP_T,wr)};
+const LIN=gl.LINEAR,MIP=gl.LINEAR_MIPMAP_LINEAR,CL=gl.CLAMP_TO_EDGE,T2=gl.TEXTURE_2D,TA=gl.TEXTURE_2D_ARRAY;
+const bind=(u,unit,ty,t)=>{gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(ty,t);gl.uniform1i(u,unit)};
+function target(w,h,f,mips,wr){const t=gl.createTexture();gl.activeTexture(gl.TEXTURE0);gl.bindTexture(T2,t);const L=mips?Math.floor(Math.log2(Math.max(w,h)))+1:1;gl.texStorage2D(T2,L,f,w,h);par(T2,mips?MIP:LIN,LIN,wr||CL);
+  const b=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,b);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,T2,t,0);return{t,b,w,h}}
+const kill=t=>{if(t){gl.deleteTexture(t.t);gl.deleteFramebuffer(t.b)}};
+const to=(t)=>{gl.bindFramebuffer(gl.FRAMEBUFFER,t?t.b:null);t?gl.viewport(0,0,t.w,t.h):gl.viewport(0,0,cv.width,cv.height)};
+async function img(b64,ty){const r=await fetch(`data:image/${ty};base64,${b64}`).then(r=>r.blob()).catch(()=>{const s=atob(b64),a=new Uint8Array(s.length);for(let i=0;i<s.length;i++)a[i]=s.charCodeAt(i);return new Blob([a],{type:'image/'+ty})});
+  return createImageBitmap(r,{colorSpaceConversion:'none',premultiplyAlpha:'none'})}
+function upload(b){const t=gl.createTexture();gl.activeTexture(gl.TEXTURE0);gl.bindTexture(T2,t);gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL,gl.NONE);gl.texImage2D(T2,0,gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,b);par(T2,LIN,LIN,CL);b.close();return t}
+
+let A={},P={},R={},hq=1,level=0,W=0,H=0,asp=1.6,ready=false,ST=null,seams=null;
+const LV=[1,.85,.7,.58,.46];                                    // share of device resolution, best first
+async function load(){
+  const [s,f,bb,...h]=await Promise.all([img(ASSET.S,'webp'),img(ASSET.F,'png'),img(ASSET.B,'png'),...ASSET.H.map(b=>img(b,'webp'))]);
+  P.un=prog(VS,FS_UNPACK);P.fl=prog(VS,FS_FLOW);P.no=prog(VS,FS_NOISE);P.sim=prog(VS,FS_SIM);P.fig=prog(VS_FIG,FS_FIG);P.fin=prog(VS_FIG,FS_FIN);P.sh=prog(VS,FS_SHADE);
+  const cw=small?320:640,ch=small?456:912,fb=gl.createFramebuffer();
+  const arr=(w,h,f,l,m)=>{const t=gl.createTexture();gl.activeTexture(gl.TEXTURE0);gl.bindTexture(TA,t);gl.texStorage3D(TA,m?Math.floor(Math.log2(Math.max(w,h)))+1:1,f,w,h,l);par(TA,m?MIP:LIN,LIN,CL);return t};
+  A.M=arr(cw,ch,gl.RG16F,32,true);A.F=arr(80,114,gl.RGBA16F,32,false);
+  const S=upload(s),Ft=upload(f),Bt=upload(bb);gl.bindFramebuffer(gl.FRAMEBUFFER,fb);
+  gl.useProgram(P.un.p);gl.viewport(0,0,cw,ch);
+  for(let a=0;a<4;a++){const t=upload(h[a]);bind(P.un.u.uH,1,T2,t);bind(P.un.u.uS,2,T2,S);bind(P.un.u.uB,3,T2,Bt);gl.uniform2f(P.un.u.uHp,1/2560,1/1824);
+    for(let i=0;i<8;i++){const k=a*8+i;gl.framebufferTextureLayer(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,A.M,0,k);
+      gl.uniform4f(P.un.u.uHr,(i%4)/4,Math.floor(i/4)/2,1/4,1/2);gl.uniform2i(P.un.u.uBc,(k%8)*80,Math.floor(k/8)*114);gl.uniform4f(P.un.u.uSr,(k%8)/8,Math.floor(k/8)/4,1/8,1/4);quad()}
+    gl.deleteTexture(t)}
+  gl.activeTexture(gl.TEXTURE0);gl.bindTexture(TA,A.M);gl.generateMipmap(TA);
+  gl.useProgram(P.fl.p);gl.viewport(0,0,80,114);bind(P.fl.u.uF,1,T2,Ft);gl.uniform1f(P.fl.u.uMax,{{FMAX}});
+  for(let k=0;k<32;k++){gl.framebufferTextureLayer(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,A.F,0,k);gl.uniform4f(P.fl.u.uR,(k%8)/8,Math.floor(k/8)/8,1/8,1/8);quad()}
+  gl.deleteTexture(S);gl.deleteTexture(Bt);gl.deleteTexture(Ft);gl.deleteFramebuffer(fb);
+  R.n=target(1024,1024,gl.RGBA16F,true,gl.REPEAT);to(R.n);gl.useProgram(P.no.p);quad();gl.activeTexture(gl.TEXTURE0);gl.bindTexture(T2,R.n.t);gl.generateMipmap(T2);
+  const an=gl.getExtension('EXT_texture_filter_anisotropic');if(an)gl.texParameterf(T2,an.TEXTURE_MAX_ANISOTROPY_EXT,4);
+  size();ready=true;
+}
+let text=[9,9,0,0];
+function size(){
+  const cwid=wall.clientWidth,chei=wall.clientHeight,dpr=Math.min(devicePixelRatio||1,2);
+  hq=LV[level];W=Math.max(2,Math.round(cwid*dpr*hq));H=Math.max(2,Math.round(chei*dpr*hq));
+  if(cv.width!==W||cv.height!==H){cv.width=W;cv.height=H}
+  asp=cwid/chei;const hw=Math.round(W*.6),hh=Math.round(H*.6);
+  if(!R.h||R.h.w!==hw||R.h.h!==hh){kill(R.h);R.h=target(hw,hh,gl.RG16F,true)}
+  const sw=Math.round(asp>1?200:200*asp),shh=Math.round(sw/asp);
+  if(!R.a||R.a.w!==sw||R.a.h!==shh){kill(R.a);kill(R.b);R.a=target(sw,shh,gl.RG16F);R.b=target(sw,shh,gl.RG16F);for(const t of[R.a,R.b]){to(t);gl.clearColor(0,0,0,1);gl.clear(gl.COLOR_BUFFER_BIT)}}
+  const b=mark.getBoundingClientRect(),w=wall.getBoundingClientRect();
+  text=[((b.left+b.right)/2-w.left)/chei-asp/2,.5-((b.top+b.bottom)/2-w.top)/chei,b.width/2/chei,b.height/2/chei];
+  ST=stages(asp);dirty=true;
+}
+/* ------------------------------------------------------------------ motion */
+let time=0,phase=0,scr=0,scrT=0,dirty=true,lastInput=-99;
+const ptr={x:0,y:0,tx:0,ty:0,px:0,py:0,on:0,last:-99,seen:false};
+const ease=x=>x<0?0:x>1?1:x*x*x*(x*(x*6-15)+10),mix=(a,b,t)=>a+(b-a)*t;
+function pointer(x,y){const b=wall.getBoundingClientRect();ptr.tx=(x-b.left)/b.height-b.width/b.height/2;ptr.ty=.5-(y-b.top)/b.height;
+  if(!ptr.seen||time-ptr.last>6){ptr.x=ptr.px=ptr.tx;ptr.y=ptr.py=ptr.ty}ptr.seen=true;ptr.last=time;lastInput=time}
+function readScroll(){const b=wall.parentElement.getBoundingClientRect(),m=b.height-wall.clientHeight;const s=m>0?Math.min(1,Math.max(0,-b.top/m))*3:0;if(Math.abs(s-scrT)>1e-4){scrT=s;lastInput=time}}
+let wa=[[0,0],[0,0]];
+function wander(i,t){                                          // two slow hands that keep the wall alive without a visitor
+  const hx=asp/2,u=i?Math.sin(t*.113+2.2):Math.sin(t*.147-.75);let n=1e-3,m=0,v=0,big=0,y=0,w=1e-3;
+  for(const g of FG){n+=g.lift;m+=g.lift*g.x;big+=g.lift*g.s}m/=n;big/=n;
+  for(const g of FG)v+=g.lift*(g.x-m)*(g.x-m);
+  const x=Math.max(-hx*.86,Math.min(hx*.86,m+(1.35*Math.sqrt(v/n)+.13*big)*u*(i?1.05:.9)));   // stay on the bodies
+  for(const g of FG){const k=g.lift*Math.exp(-Math.pow((x-g.x)/(.22*g.s),2)),c=Math.min(g.s,1);w+=k;y+=k*(g.y+.17*g.s+.17*c*Math.sin(t*(i?.21:.17)+i*2))}
+  return[x,Math.max(-.30,Math.min(.38,y/w))]}
+let FG=[];
+function step(dt){
+  FG=figures();time+=dt;const ds=(scrT-scr)*(1-Math.exp(-dt*3.2));scr+=ds;
+  phase+=dt*T.idlePhase*(reduce?0:1)+ds*T.scrollPhase;
+  const k=1-Math.exp(-dt*5);ptr.px=ptr.x;ptr.py=ptr.y;ptr.x+=(ptr.tx-ptr.x)*k;ptr.y+=(ptr.ty-ptr.y)*k;
+  const act=ptr.seen?Math.exp(-Math.max(0,time-ptr.last-1.2)*.7):0;
+  ptr.on+=(act-ptr.on)*(1-Math.exp(-dt*3));
+  const B=new Float32Array(16),C=new Float32Array(16),au=1-.80*ptr.on;
+  for(let i=0;i<2;i++){const w=wander(i,time),o=wa[i];B.set([o[0]||w[0],o[1]||w[1],w[0],w[1]],i*4);C.set([(i?.24:.34)*Math.min(1,.55+asp*.3),1.5*au,0,0],i*4);wa[i]=w}
+  B.set([ptr.px,ptr.py,ptr.x,ptr.y],8);C.set([.21*Math.min(1,.6+asp*.25),3.4*ptr.on,0,0],8);C.set([1,0,0,0],12);
+  gl.disable(gl.BLEND);gl.useProgram(P.sim.p);to(R.b);const u=P.sim.u;bind(u.uP,1,T2,R.a.t);gl.uniform2f(u.uPx,1/R.a.w,1/R.a.h);gl.uniform1f(u.uA,asp);gl.uniform1f(u.uDt,dt);gl.uniform1f(u.uDecay,T.decay);gl.uniform4fv(u.uB,B);gl.uniform4fv(u.uC,C);quad();
+  [R.a,R.b]=[R.b,R.a];
+}
+function figures(){const i=Math.min(2,Math.floor(scr)),f=scr-i,a=ST[i],b=ST[i+1],out=[];
+  for(let n=0;n<a.length;n++){const p=a[n],q=b[n],t=ease((f-.18-.022*n)/.52),g={};for(const k in p)g[k]=mix(p[k],q[k],t);
+    g.lift*=1-(p.set===q.set?.5:.86)*Math.pow(Math.sin(Math.PI*t),2);out.push(g)}
+  return out}
+function draw(){
+  const fg=FG=figures();
+  to(R.h);gl.clearColor(0,0,0,1);gl.clear(gl.COLOR_BUFFER_BIT);gl.enable(gl.BLEND);gl.blendEquation(gl.MAX);gl.blendFunc(gl.ONE,gl.ONE);
+  let u=P.fig.u;gl.useProgram(P.fig.p);bind(u.uM,1,TA,A.M);bind(u.uFl,2,TA,A.F);bind(u.uSim,3,T2,R.a.t);bind(u.uN,4,T2,R.n.t);
+  gl.uniform1f(u.uA,asp);gl.uniform1f(u.uSlab,T.slab);gl.uniform1f(u.uCarve,T.carve);gl.uniform1f(u.uRound,T.round);gl.uniform4fv(u.uText,text);
+  for(const g of fg){if(g.lift<.01)continue;const w=g.s*640/912;if(g.x-w/2>asp/2||g.x+w/2<-asp/2)continue;
+    gl.uniform4f(u.uT,g.x,g.y,w,g.s);gl.uniform1f(u.uPh,g.p+phase);gl.uniform1f(u.uSet,g.set);gl.uniform1f(u.uZ,g.z);gl.uniform1f(u.uD,g.d);gl.uniform1f(u.uLift,g.lift);gl.uniform1f(u.uMill,g.mill);gl.uniform2f(u.uClip,g.c0,g.c1);
+    gl.uniform1f(u.uRelief,T.relief*Math.pow(g.s,.7));gl.uniform1f(u.uLod,Math.max(0,Math.log2((small?456:912)/(g.s*R.h.h))));quad()}
+  const sm=1-Math.min(1,Math.abs(scr-1)*2.6);
+  if(sm>.01){u=P.fin.u;gl.useProgram(P.fin.p);bind(u.uSim,3,T2,R.a.t);bind(u.uN,4,T2,R.n.t);gl.uniform1f(u.uA,asp);gl.uniform1f(u.uLift,sm);gl.uniform4fv(u.uText,text);
+    for(let i=1;i<5;i++){gl.uniform4f(u.uT,ST[1][i].c0,0,.022,.98);quad()}}
+  gl.disable(gl.BLEND);gl.activeTexture(gl.TEXTURE1);gl.bindTexture(T2,R.h.t);gl.generateMipmap(T2);
+  to(null);u=P.sh.u;gl.useProgram(P.sh.p);bind(u.uHt,1,T2,R.h.t);bind(u.uSim,3,T2,R.a.t);bind(u.uN,4,T2,R.n.t);
+  gl.uniform2f(u.uHs,R.h.w,R.h.h);gl.uniform1f(u.uA,asp);gl.uniform1f(u.uElev,T.elev);gl.uniform1f(u.uKey,T.key);gl.uniform1f(u.uSh,T.shadow);gl.uniform1f(u.uAo,T.ao);gl.uniform1f(u.uGrain,T.grain);gl.uniform1f(u.uTint,T.tint);gl.uniform4fv(u.uText,text);gl.uniform1f(u.uSteps,level>2?10:16);
+  const w=.10*Math.sin(time*.07)-.10*(ptr.x/asp)*ptr.on,ca=Math.cos(w),sa=Math.sin(w);gl.uniform2f(u.uL,T.light[0]*ca-T.light[1]*sa,T.light[0]*sa+T.light[1]*ca);gl.uniform3fv(u.uWall,T.wall);quad();
+}
+/* ------------------------------------------------------------------ loop: measure, adapt, rest */
+const tq=gl.getExtension('EXT_disjoint_timer_query_webgl2'),qs=[];
+const stat={gpu:[],dt:[],frames:0,first:0,level:0,renderer:'',timer:!!tq};
+{const d=gl.getExtension('WEBGL_debug_renderer_info');stat.renderer=gl.getParameter(d?d.UNMASKED_RENDERER_WEBGL:gl.RENDERER)}
+function timed(fn){if(!tq||qs.length>6)return fn();const q=gl.createQuery();gl.beginQuery(tq.TIME_ELAPSED_EXT,q);fn();gl.endQuery(tq.TIME_ELAPSED_EXT);qs.push(q)}
+function collect(){while(qs.length&&gl.getQueryParameter(qs[0],gl.QUERY_RESULT_AVAILABLE)){const q=qs.shift();if(!gl.getParameter(tq.GPU_DISJOINT_EXT)){stat.gpu.push(gl.getQueryParameter(q,gl.QUERY_RESULT)/1e6);if(stat.gpu.length>600)stat.gpu.shift()}gl.deleteQuery(q)}}
+const lock=Q.has('q')?+Q.get('q'):-1;if(lock>=0)level=lock;else if(small)level=1;
+let raf=0,prev=0,slow=0,fast=0,skip=false,inView=true;
+function adapt(ms){if(lock>=0)return;const g=stat.gpu.length>8?stat.gpu.slice(-8).reduce((a,b)=>a+b)/8:0;
+  const bad=g?g>13.5:!tq&&ms>21;               // frames that are late for other reasons are no reason to blur
+  slow=bad?slow+1:Math.max(0,slow-.5);fast=(g>0&&g<6&&ms<18)?fast+1:0;
+  if(slow>24&&level<LV.length-1){level++;slow=fast=0;stat.gpu.length=0;size()}
+  else if(fast>600&&level>(small?1:0)){level--;fast=slow=0;stat.gpu.length=0;size()}stat.level=level}
+function frame(now){raf=0;if(!ready)return;
+  const ms=prev?now-prev:16.7;
+  readScroll();
+  const idle=time-lastInput>2.5&&Math.abs(scrT-scr)<.002;       // only the slow drift left: every other frame is enough
+  if(reduce&&idle&&!dirty&&time>6){prev=0;setTimeout(go,250);return}
+  if(idle&&!skip&&!dirty){skip=true;return go()}skip=false;
+  prev=now;collect();if(ms<120){stat.dt.push(idle?ms/2:ms);if(stat.dt.length>600)stat.dt.shift();adapt(idle?ms/2:ms)}
+  timed(()=>{let d=Math.min(ms/1000,.05);step(d);draw()});dirty=false;stat.frames++;
+  if(!stat.first){stat.first=performance.now()-t0;stat.sinceNav=performance.now();root.classList.add('live')}
+  go()}
+function go(){if(!raf&&!document.hidden&&inView&&!manual)raf=requestAnimationFrame(frame)}
+const manual=Q.has('manual');
+addEventListener('pointermove',e=>pointer(e.clientX,e.clientY),{passive:true});addEventListener('pointerdown',e=>pointer(e.clientX,e.clientY),{passive:true});
+addEventListener('scroll',()=>{readScroll();go()},{passive:true});
+document.addEventListener('visibilitychange',()=>{prev=0;if(document.hidden){cancelAnimationFrame(raf);raf=0}else go()});
+new IntersectionObserver(e=>{inView=e[0].isIntersecting;prev=0;go()}).observe(wall);
+new ResizeObserver(()=>{if(ready){size();go()}}).observe(wall);
+cv.addEventListener('webglcontextlost',e=>{e.preventDefault();ready=false;root.classList.remove('live');root.classList.add('still')});
+cv.addEventListener('webglcontextrestored',()=>location.reload());
+window.__plaster={T,stat,stages,step,draw,pointer,get level(){return level},scroll(s){scrT=s},jump(s){scrT=scr=s},setPhase(p){phase=p},ready:null,canvas:cv};
+window.__plaster.ready=load().then(()=>{document.fonts&&document.fonts.ready.then(()=>{size();go()});if(manual)root.classList.add('live');go()}).catch(e=>{console.error('plaster:',e);root.classList.remove('live');root.classList.add('still')});
+})();
+</script>
+</body>
+</html>
